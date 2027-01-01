@@ -14,6 +14,7 @@ export interface RouteMapProps {
   selectedActivity?: Activity | null;
   dark?: boolean;
   onClearSelection?: () => void;
+  onShare?: (activity: Activity) => void;
 }
 
 const routeCache = new WeakMap<
@@ -31,6 +32,7 @@ export function RouteMapCanvas({
   selectedActivity,
   dark,
   onClearSelection,
+  onShare,
 }: RouteMapProps) {
   const { locale } = useLocale();
   const zh = locale === 'zh';
@@ -293,6 +295,14 @@ export function RouteMapCanvas({
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
+          {selectedActivity && onShare && selectedActivity.summary_polyline && (
+            <button
+              className="route-map-action"
+              onClick={() => onShare(selectedActivity)}
+            >
+              {zh ? '3D 分享' : '3D Share'}
+            </button>
+          )}
           {selectedActivity && onClearSelection && (
             <button className="route-map-action" onClick={onClearSelection}>
               {zh ? '返回总览' : 'Overview'}

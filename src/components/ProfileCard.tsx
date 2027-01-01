@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { Activity, SportFilter } from '../types';
+import { matchesSportFilter, sportLabel, toSportFilter } from '../core/sport';
 import { useLocale } from '../hooks/useLocale';
 import {
   formatDistanceWithUnit,
@@ -23,7 +24,9 @@ export const ProfileCard = memo(function ProfileCard({
 
   // Filter activities by sport type for distance/count/time
   const filteredActivities =
-    filter === 'all' ? activities : activities.filter((a) => a.type === filter);
+    filter === 'all'
+      ? activities
+      : activities.filter((a) => matchesSportFilter(a.type, filter));
 
   const totalDistance = filteredActivities.reduce((s, a) => s + a.distance, 0);
   const totalCount = filteredActivities.length;
@@ -50,8 +53,8 @@ export const ProfileCard = memo(function ProfileCard({
   const hours = (secs: number) => formatHours(secs, locale);
 
   const latest =
-    activities.length > 0
-      ? [...activities].sort(
+    filteredActivities.length > 0
+      ? [...filteredActivities].sort(
           (a, b) =>
             new Date(b.start_date_local).getTime() -
             new Date(a.start_date_local).getTime()
@@ -211,8 +214,16 @@ export const ProfileCard = memo(function ProfileCard({
             {locale === 'zh' ? '最近活动' : 'Latest Activity'}
           </p>
           <p className="text-sm font-medium">
-            {latest.type === 'Run' ? '🏃 ' : '🚴 '}
-            {latest.name || (latest.type === 'Run' ? 'Run' : 'Ride')}
+            {toSportFilter(latest.type) === 'Run'
+              ? '🏃 '
+              : toSportFilter(latest.type) === 'Ride'
+                ? '🚴 '
+                : toSportFilter(latest.type) === 'Hike'
+                  ? '🥾 '
+                  : toSportFilter(latest.type) === 'Walk'
+                    ? '🚶 '
+                    : ''}
+            {latest.name || sportLabel(latest.type, locale)}
             <span className="font-normal text-[var(--color-muted)]">
               {' '}
               · {formatDistanceWithUnit(latest.distance, locale)} ·{' '}

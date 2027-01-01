@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { exportCard } from '../utils/exportCard';
 import { RouteMap } from './RouteMap';
+import { HighlightActivities } from './HighlightActivities';
 import * as polyline from '@mapbox/polyline';
 import type { Activity } from '../types';
+import { sportColor, toSportFilter } from '../core/sport';
 import {
   getAvailableYears,
   formatDistance,
@@ -11,7 +13,6 @@ import {
 } from '../hooks/useActivities';
 import { useLocale } from '../hooks/useLocale';
 
-type SportType = 'Run';
 const trackPlaceholders = Array.from({ length: 40 }, (_, id) => ({
   id,
   delay: id * 20,
@@ -19,10 +20,12 @@ const trackPlaceholders = Array.from({ length: 40 }, (_, id) => ({
 
 interface TracksPageProps {
   activities: Activity[];
+  allActivities?: Activity[];
   filter: string;
   dark?: boolean;
   onBack: () => void;
   onSelectActivity?: (a: Activity | null) => void;
+  onShare?: (a: Activity) => void;
 }
 
 function renderTrackSVG(summaryPolyline: string, size = 80): string {
@@ -101,23 +104,24 @@ const TrackThumb = memo(function TrackThumb({
 });
 
 function getColor(a: Activity): string {
-  if (a.type === 'Run') {
+  if (toSportFilter(a.type) === 'Run') {
     const km = a.distance / 1000;
     return km >= 20 ? '#ef4444' : '#f97316';
   }
-  return '#4dd2ff';
+  return sportColor(a.type);
 }
 
 export function TracksPage({
   activities,
+  allActivities = activities,
   onBack,
   dark,
   onSelectActivity,
+  onShare,
 }: TracksPageProps) {
   const { locale } = useLocale();
   const allYears = useMemo(() => getAvailableYears(activities), [activities]);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
-  const [sportFilter, setSportFilter] = useState<SportType | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<Activity | null>(
     null
   );
@@ -139,10 +143,7 @@ export function TracksPage({
     yearPage * MAX_YEARS + MAX_YEARS
   );
 
-  // Determine which sport types exist
-  const hasSport = (t: SportType) => activities.some((a) => a.type === t);
-
-  // Filtered base (year + sport)
+  // Filtered base (year only — sport type follows the header filter)
   const base = useMemo(
     () =>
       activities.filter((a) => {
@@ -151,10 +152,9 @@ export function TracksPage({
           new Date(a.start_date_local).getFullYear() !== selectedYear
         )
           return false;
-        if (sportFilter !== null && a.type !== sportFilter) return false;
         return true;
       }),
-    [activities, selectedYear, sportFilter]
+    [activities, selectedYear]
   );
 
   const withPolyline = useMemo(
@@ -171,7 +171,10 @@ export function TracksPage({
     for (const activity of base) {
       totalDist += activity.distance;
       totalTime += parseMovingTime(activity.moving_time);
-      if (activity.type === 'Run' && activity.average_speed > 0) {
+      if (
+        toSportFilter(activity.type) === 'Run' &&
+        activity.average_speed > 0
+      ) {
         speed += activity.average_speed;
         runs++;
       }
@@ -259,10 +262,6 @@ export function TracksPage({
     : 0;
   const selectedDurationLabel = `${Math.floor(selectedSeconds / 3600) ? Math.floor(selectedSeconds / 3600) + 'h ' : ''}${Math.floor((selectedSeconds % 3600) / 60)}m`;
 
-  const allSportTabs: { label: string; value: SportType; color: string }[] = [
-    { label: locale === 'zh' ? '跑步' : 'Run', value: 'Run', color: '#f97316' },
-  ];
-
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
       {/* Top bar: back + title */}
@@ -297,6 +296,12 @@ export function TracksPage({
           ref={previewRef}
           className="flex scroll-mt-28 flex-col gap-4 lg:sticky lg:top-24"
         >
+          <HighlightActivities
+            activities={allActivities}
+            onSelect={handleSelectTrack}
+            selectedActivity={selectedActivity}
+          />
+
           {/* Stats card */}
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-4">
             <p className="mb-3 text-[10px] tracking-wider text-[var(--color-muted)] uppercase">
@@ -318,7 +323,7 @@ export function TracksPage({
                 <p className="font-mono text-2xl font-bold">
                   {formatDistance(totalDist)}{' '}
                   <span className="text-sm font-normal text-[var(--color-muted)]">
-                    km
+                    {locale === 'zh' ? '公里' : 'km'}
                   </span>
                 </p>
               </div>
@@ -327,8 +332,9 @@ export function TracksPage({
                   {locale === 'zh' ? '时间' : 'Time'}
                 </p>
                 <p className="font-mono text-lg font-bold">
-                  {Math.floor(totalTime / 3600)}h{' '}
-                  {Math.floor((totalTime % 3600) / 60)}m
+                  {locale === 'zh'
+                    ? `${Math.floor(totalTime / 3600)} 小时 ${Math.floor((totalTime % 3600) / 60)} 分钟`
+                    : `${Math.floor(totalTime / 3600)}h ${Math.floor((totalTime % 3600) / 60)}m`}
                 </p>
               </div>
               {avgPace > 0 && (
@@ -397,7 +403,7 @@ export function TracksPage({
                   <p className="font-mono text-base leading-tight font-bold">
                     {(selectedActivity.distance / 1000).toFixed(2)}{' '}
                     <span className="text-[10px] font-normal text-[var(--color-muted)]">
-                      km
+                      {locale === 'zh' ? '公里' : 'km'}
                     </span>
                   </p>
                 </div>
@@ -451,6 +457,15 @@ export function TracksPage({
                     </div>
                   )}
               </div>
+              {onShare && selectedActivity.summary_polyline && (
+                <button
+                  type="button"
+                  onClick={() => onShare(selectedActivity)}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] py-1.5 text-xs font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)]"
+                >
+                  {locale === 'zh' ? '3D 分享' : '3D Share'}
+                </button>
+              )}
             </div>
           )}
 
@@ -463,6 +478,7 @@ export function TracksPage({
               setSelectedActivity(null);
               onSelectActivity?.(null);
             }}
+            onShare={onShare}
           />
         </div>
 
@@ -525,43 +541,7 @@ export function TracksPage({
                   ›
                 </button>
               )}
-              {/* Sport filter — right side */}
               <div className="ml-auto flex items-center gap-1.5">
-                <button
-                  aria-pressed={sportFilter === null}
-                  onClick={() => {
-                    setExportUrl('');
-                    setExportMessage('');
-                    setSportFilter(null);
-                    setSelectedActivity(null);
-                    onSelectActivity?.(null);
-                  }}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium ${sportFilter === null ? 'border-transparent bg-[var(--color-accent)] text-[var(--color-on-accent)]' : 'border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
-                >
-                  {locale === 'zh' ? '全部' : 'All'}
-                </button>
-                {allSportTabs
-                  .filter((t) => hasSport(t.value))
-                  .map(({ label, value, color }) => (
-                    <button
-                      key={value}
-                      aria-pressed={sportFilter === value}
-                      onClick={() => {
-                        setExportUrl('');
-                        setExportMessage('');
-                        setSportFilter(value);
-                        setSelectedActivity(null);
-                        onSelectActivity?.(null);
-                      }}
-                      className={`rounded-full border px-3 py-1 text-xs font-medium ${sportFilter === value ? 'border-transparent text-white' : 'border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
-                      style={
-                        sportFilter === value ? { backgroundColor: color } : {}
-                      }
-                    >
-                      {label}
-                    </button>
-                  ))}
-                <span className="mx-1 h-3 w-px bg-[var(--color-border)]" />
                 <button
                   onClick={async () => {
                     if (!captureRef.current || exporting) return;
@@ -681,7 +661,7 @@ export function TracksPage({
             {/* Legend + sort */}
             {!clustering && clusteredTracks.length > 0 && (
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted)]">
-                {sportFilter === null || sportFilter === 'Run' ? (
+                {true ? (
                   <>
                     <span className="flex items-center gap-1.5">
                       <span className="inline-block h-0.5 w-3 rounded bg-[#f97316]" />

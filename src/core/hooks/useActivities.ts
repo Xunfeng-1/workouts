@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { Activity, SportFilter } from '../types';
+import { matchesAnySportFilter } from '../sport';
 
 // Canonical province extraction — handles all 3 location_country formats,
 // only returns Chinese provinces (filters out foreign locations).
@@ -136,13 +137,16 @@ function normalizeCountry(name: string): string {
 
 export function useFilteredActivities(
   activities: Activity[],
-  filter: SportFilter,
+  filter: SportFilter | SportFilter[],
   year: number | null
 ) {
   return useMemo(() => {
+    const filters = Array.isArray(filter) ? filter : [filter];
     let filtered = activities;
-    if (filter !== 'all') {
-      filtered = filtered.filter((a) => a.type === filter);
+    if (filters.some((value) => value !== 'all')) {
+      filtered = filtered.filter((activity) =>
+        matchesAnySportFilter(activity.type, filters)
+      );
     }
     if (year) {
       filtered = filtered.filter((a) => {
