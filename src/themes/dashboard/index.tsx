@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Activity } from '@/types';
+import type { Activity, SportFilter } from '@/types';
 import {
   useFilteredActivities,
   getAvailableYears,
@@ -38,26 +38,38 @@ const SummaryPage = lazy(() =>
     default: module.SummaryPage,
   }))
 );
+const MarathonPage = lazy(() =>
+  import('@/components/MarathonPage').then((module) => ({
+    default: module.MarathonPage,
+  }))
+);
+const SharePage = lazy(() =>
+  import('@/components/SharePage').then((module) => ({
+    default: module.SharePage,
+  }))
+);
 
-type Page = 'home' | 'tracks' | 'summary';
-const pageFromPath = (): Page =>
-  window.location.pathname
+type Page = 'home' | 'tracks' | 'summary' | 'memory' | 'share';
+const pageFromPath = (): Page => {
+  const path = window.location.pathname
     .slice(import.meta.env.BASE_URL.length)
-    .replace(/\/$/, '') === 'summary'
-    ? 'summary'
-    : window.location.pathname
-          .slice(import.meta.env.BASE_URL.length)
-          .replace(/\/$/, '') === 'tracks'
-      ? 'tracks'
-      : 'home';
+    .replace(/\/$/, '');
+  if (path === 'summary') return 'summary';
+  if (path === 'tracks') return 'tracks';
+  if (path === 'memory') return 'memory';
+  if (path === 'share') return 'share';
+  return 'home';
+};
 
 function Dashboard() {
   const routeSectionRef = useRef<HTMLDivElement>(null);
   const activities = getActivityData() as Activity[];
   const { dark, toggle } = useTheme();
   const { t, locale } = useLocale();
-  const [filter] = useState('all' as const);
+  const [typeFilters, setTypeFilters] = useState<SportFilter[]>(['all']);
   const [year, setYear] = useState<number | null>(null);
+  const [shareActivity, setShareActivity] = useState<Activity | null>(null);
+  const [shareFrom, setShareFrom] = useState<Page>('home');
   const [selectedActivity, setSelectedActivity] = useState<Activity | null>(
     null
   );
@@ -92,9 +104,23 @@ function Dashboard() {
   }, []);
 
   const [currentYear] = useState(() => new Date().getFullYear());
-  const years = useMemo(() => getAvailableYears(activities), [activities]);
-  const filtered = useFilteredActivities(activities, filter, year);
-  const heatmapYear = year ?? years[0] ?? currentYear;
+  const concreteFilters = typeFilters.filter((value) => value !== 'all');
+  const filter: SportFilter =
+    concreteFilters.length === 1 ? concreteFilters[0] : 'all';
+  const filtered = useFilteredActivities(activities, typeFilters, year);
+  const yearAgnostic = useFilteredActivities(activities, typeFilters, null);
+  const heatmapYear = year ?? getAvailableYears(activities)[0] ?? currentYear;
+
+  const openShare = useCallback(
+    (activity: Activity) => {
+      setShareActivity(activity);
+      setShareFrom(page);
+      window.history.pushState(null, '', `${import.meta.env.BASE_URL}share`);
+      setPage('share');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
+    [page]
+  );
 
   // Province or country filter for the route map. A selected run wins later.
   const placeFiltered = useMemo(() => {
@@ -106,11 +132,27 @@ function Dashboard() {
     }
     if (selectedCountry) {
       return filtered.filter(
-        (activity) => extractCountry(activity.location_country) === selectedCountry
+        (activity) =>
+          extractCountry(activity.location_country) === selectedCountry
       );
     }
     return filtered;
   }, [filtered, selectedProvince, selectedCountry]);
+
+  const placeYears = useMemo(() => {
+    const list = selectedProvince
+      ? yearAgnostic.filter(
+          (activity) =>
+            extractProvince(activity.location_country) === selectedProvince
+        )
+      : selectedCountry
+        ? yearAgnostic.filter(
+            (activity) =>
+              extractCountry(activity.location_country) === selectedCountry
+          )
+        : yearAgnostic;
+    return getAvailableYears(list);
+  }, [yearAgnostic, selectedProvince, selectedCountry]);
 
   const selectActivity = useCallback(
     (activity: Activity | null) => {
@@ -142,10 +184,12 @@ function Dashboard() {
 
   return (
     <div
-      className="dashboard min-h-screen bg-[var(--color-bg)]"
+      className="dashboard min-h-screen bg-[var(--color-bg)] pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0"
       data-filter={filter}
     >
       <Header
+        typeFilters={typeFilters}
+        setTypeFilters={setTypeFilters}
         dark={dark}
         toggleTheme={toggle}
         activities={activities}
@@ -174,14 +218,32 @@ function Dashboard() {
           />
         ) : page === 'tracks' ? (
           <TracksPage
-            activities={activities}
+            activities={filtered}
+            allActivities={activities}
             dark={dark}
             filter={filter}
+            onSelectActivity={selectActivity}
+            onShare={openShare}
+            onBack={() => {
+              navigate('home');
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+          />
+        ) : page === 'memory' ? (
+          <MarathonPage
+            activities={activities}
+            dark={dark}
             onSelectActivity={selectActivity}
             onBack={() => {
               navigate('home');
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
+          />
+        ) : page === 'share' ? (
+          <SharePage
+            activities={filtered}
+            activity={shareActivity}
+            onBack={() => navigate(shareFrom === 'share' ? 'home' : shareFrom)}
           />
         ) : (
           <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
@@ -201,37 +263,39 @@ function Dashboard() {
                   onSelectActivity={selectActivity}
                 />
                 <ContributionHeatmap
-                  activities={activities}
+                  activities={filtered}
                   year={heatmapYear}
                   filter={filter}
                   onSelectActivity={selectActivity}
                 />
                 <ActivityLog
-                  activities={filtered}
-                  years={years}
+                  activities={placeFiltered}
+                  years={placeYears}
                   year={year}
                   setYear={(value) => {
                     setYear(value);
                     setSelectedActivity(null);
-                    setSelectedProvince(null);
-                    setSelectedCountry(null);
                   }}
                   selectedActivity={selectedActivity}
                   onSelectActivity={selectActivity}
                   filter={filter}
+                  selectedProvince={selectedProvince}
+                  selectedCountry={selectedCountry}
+                  onClearPlace={() => {
+                    setSelectedProvince(null);
+                    setSelectedCountry(null);
+                    setSelectedActivity(null);
+                  }}
                 />
               </div>
 
               {/* Right column */}
               <div className="flex min-w-0 flex-col gap-6 overflow-hidden">
                 <ProfileCard activities={activities} filter={filter} />
-                <ChinaMap
+                <CalendarWidget
+                  key={year ?? 'all'}
+                  selectedActivity={selectedActivity}
                   activities={filtered}
-                  filter={filter}
-                  selectedProvince={selectedProvince}
-                  onSelectProvince={selectProvince}
-                  selectedCountry={selectedCountry}
-                  onSelectCountry={selectCountry}
                   onSelectActivity={selectActivity}
                 />
                 <div ref={routeSectionRef} className="scroll-mt-28">
@@ -241,16 +305,20 @@ function Dashboard() {
                     selectedActivity={selectedActivity}
                     dark={dark}
                     onClearSelection={() => setSelectedActivity(null)}
+                    onShare={openShare}
                   />
                 </div>
                 <PersonalBest
                   activities={activities}
                   onSelectActivity={selectActivity}
                 />
-                <CalendarWidget
-                  key={year ?? 'all'}
-                  selectedActivity={selectedActivity}
+                <ChinaMap
                   activities={filtered}
+                  filter={filter}
+                  selectedProvince={selectedProvince}
+                  onSelectProvince={selectProvince}
+                  selectedCountry={selectedCountry}
+                  onSelectCountry={selectCountry}
                   onSelectActivity={selectActivity}
                 />
               </div>

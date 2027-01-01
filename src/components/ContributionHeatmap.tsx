@@ -1,6 +1,7 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { exportCard } from '../utils/exportCard';
 import type { Activity, SportFilter } from '../types';
+import { toSportFilter } from '../core/sport';
 import {
   getAvailableYears,
   formatDistance,
@@ -10,6 +11,24 @@ import {
 import { useLocale } from '../hooks/useLocale';
 
 const MAX_VISIBLE_YEARS = 10;
+const MOBILE_VISIBLE_YEARS = 4;
+const mobileQuery = '(max-width: 639px)';
+
+function useMaxVisibleYears() {
+  const [max, setMax] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia(mobileQuery).matches
+      ? MOBILE_VISIBLE_YEARS
+      : MAX_VISIBLE_YEARS
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(mobileQuery);
+    const onChange = () =>
+      setMax(mq.matches ? MOBILE_VISIBLE_YEARS : MAX_VISIBLE_YEARS);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return max;
+}
 // One week column: h-3/w-3 cell (12px) + gap-[3px]
 const HEATMAP_WEEK_WIDTH = 15;
 const weekdayIds = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -23,10 +42,22 @@ interface HeatmapProps {
 
 // Map any activity type to the 4 display categories
 function toDisplayType(type: string): 'Run' | 'Ride' | 'Hike' | 'Training' {
-  if (type === 'Run') return 'Run';
-  if (type === 'Ride') return 'Ride';
-  if (type === 'Hike') return 'Hike';
+  const sport = toSportFilter(type);
+  if (sport === 'Run') return 'Run';
+  if (sport === 'Ride') return 'Ride';
+  if (sport === 'Hike' || sport === 'Walk') return 'Hike';
   return 'Training';
+}
+
+function typeIcon(type: string): string {
+  const sport = toSportFilter(type);
+  if (sport === 'Run') return '🏃';
+  if (sport === 'Ride') return '🚴';
+  if (sport === 'Hike') return '🥾';
+  if (sport === 'Walk') return '🚶';
+  if (sport === 'Swim') return '🏊';
+  if (sport === 'Gym') return '🏋️';
+  return '📌';
 }
 
 const TYPE_PALETTES: Record<string, string[]> = {
@@ -97,7 +128,7 @@ function buildYearGrid(
     (s, a) => s + parseMovingTime(a.moving_time),
     0
   );
-  const runs = yearActivities.filter((a) => a.type === 'Run');
+  const runs = yearActivities.filter((a) => toSportFilter(a.type) === 'Run');
   // Average pace as distance-weighted mean speed (totalDistance / totalTime),
   // not an arithmetic mean of per-run speeds. M5 fix.
   const runDistance = runs.reduce((s, a) => s + a.distance, 0);
@@ -216,26 +247,80 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
     Math.min(MAX_VISIBLE_YEARS - 1, allYears.length - 1)
   );
   const captureRef = useRef<HTMLDivElement>(null);
+  const maxVisibleYears = useMaxVisibleYears();
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
   const [exportUrl, setExportUrl] = useState('');
-  const [dayActivities, setDayActivities] = useState<Activity[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewName, setPreviewName] = useState('');
+  const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>(
+    'idle'
+  );
+  const [daySelector, setDaySelector] = useState<{
+    date: string;
+    activities: Activity[];
+    x: number;
+    y: number;
+    openBy: 'hover' | 'click';
+  } | null>(null);
+  const closeTimer = useRef<number | null>(null);
 
   if (previousDefaultYear !== defaultYear) {
     setPreviousDefaultYear(defaultYear);
     setSelectedYear(defaultYear);
-    setDayActivities([]);
+    setDaySelector(null);
     setExportUrl('');
+    setPreviewUrl(null);
     setExportMessage('');
     const index = allYears.indexOf(defaultYear);
     if (index >= 0)
       setYearWindowEnd(
-        Math.min(allYears.length - 1, Math.max(MAX_VISIBLE_YEARS - 1, index))
+        Math.min(allYears.length - 1, Math.max(maxVisibleYears - 1, index))
       );
   }
 
   const isGym = false;
   const isAll = filter === 'all';
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setDaySelector(null), 160);
+  };
+  const openSelector = (
+    el: HTMLElement,
+    date: string,
+    acts: Activity[],
+    openBy: 'hover' | 'click'
+  ) => {
+    cancelClose();
+    const rect = el.getBoundingClientRect();
+    setDaySelector({
+      date,
+      activities: acts,
+      x: rect.left + rect.width / 2,
+      y: rect.top,
+      openBy,
+    });
+  };
+  const selectFromSelector = (activity: Activity) => {
+    onSelectActivity?.(activity);
+    setDaySelector(null);
+  };
+
+  useEffect(() => {
+    if (!daySelector) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDaySelector(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [daySelector]);
 
   const yearData = useMemo(() => {
     if (selectedYear === 'all') {
@@ -270,7 +355,9 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
         )
         .map((a) => toDisplayType(a.type))
     );
-    return (['Run', 'Training'] as const).filter((t) => types.has(t));
+    return (['Run', 'Ride', 'Hike', 'Training'] as const).filter((t) =>
+      types.has(t)
+    );
   }, [activities, selectedYear, isAll]);
 
   // Gym: monthly session breakdown
@@ -304,18 +391,19 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
     setExportUrl('');
     setExportMessage('');
     setSelectedYear(yr);
-    setDayActivities([]);
+    setDaySelector(null);
+    setPreviewUrl(null);
   };
 
   // Visible year window
-  const yearWindowStart = Math.max(0, yearWindowEnd - MAX_VISIBLE_YEARS + 1);
+  const yearWindowStart = Math.max(0, yearWindowEnd - maxVisibleYears + 1);
   const visibleYears = allYears.slice(yearWindowStart, yearWindowEnd + 1);
   const canScrollLeft = yearWindowStart > 0;
   const canScrollRight = yearWindowEnd < allYears.length - 1;
 
   const shiftWindow = (dir: -1 | 1) => {
     setYearWindowEnd((prev) =>
-      Math.min(Math.max(prev + dir, MAX_VISIBLE_YEARS - 1), allYears.length - 1)
+      Math.min(Math.max(prev + dir, maxVisibleYears - 1), allYears.length - 1)
     );
   };
 
@@ -324,9 +412,15 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
     setExporting(true);
     setExportMessage('');
     try {
-      setExportUrl(
-        await exportCard(captureRef.current, `heatmap-${selectedYear}.png`)
+      const dataUrl = await exportCard(
+        captureRef.current,
+        `heatmap-${selectedYear}.png`,
+        { download: false }
       );
+      setExportUrl(dataUrl);
+      setPreviewName(`heatmap-${selectedYear}.png`);
+      setCopyState('idle');
+      setPreviewUrl(dataUrl);
       setExportMessage(locale === 'zh' ? '图片已生成' : 'Image ready');
     } catch (err) {
       console.error('Export failed:', err);
@@ -604,21 +698,47 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
                           : day.domType === 'Training'
                             ? `${day.date}: ${Math.round(day.timeSecs / 60)}min`
                             : `${day.date}: ${(day.activities.reduce((s, a) => s + a.distance, 0) / 1000).toFixed(1)} ${locale === 'zh' ? '公里' : 'km'}`;
+                    const count = day.activities.length;
+                    const isMulti = count > 1;
                     return (
                       <button
                         type="button"
-                        disabled={!day.activities.length}
+                        disabled={!count}
                         aria-label={titleText}
                         key={day.date}
-                        className="heatmap-day h-3 w-3 shrink-0 rounded-sm transition-colors hover:ring-1 hover:ring-[var(--color-muted)]"
+                        className="heatmap-day relative h-3 w-3 shrink-0 rounded-sm transition-colors hover:ring-1 hover:ring-[var(--color-muted)]"
                         style={{ backgroundColor: bgColor }}
-                        title={titleText}
-                        onClick={() => {
-                          setDayActivities(day.activities);
-                          if (day.activities.length === 1)
-                            onSelectActivity?.(day.activities[0]);
+                        title={isMulti ? undefined : titleText}
+                        onMouseEnter={(event) => {
+                          if (isMulti)
+                            openSelector(
+                              event.currentTarget,
+                              day.date,
+                              day.activities,
+                              'hover'
+                            );
                         }}
-                      />
+                        onMouseLeave={() => {
+                          if (isMulti) scheduleClose();
+                        }}
+                        onClick={(event) => {
+                          if (!count) return;
+                          if (isMulti)
+                            openSelector(
+                              event.currentTarget,
+                              day.date,
+                              day.activities,
+                              'click'
+                            );
+                          else onSelectActivity?.(day.activities[0]);
+                        }}
+                      >
+                        {isMulti && (
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[7px] leading-none font-bold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)] select-none">
+                            {count}
+                          </span>
+                        )}
+                      </button>
                     );
                   })}
                 </div>
@@ -628,52 +748,145 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
         ))}
       </div>
 
-      {exportMessage && (
+      {exportMessage && !previewUrl && (
         <p
           role="status"
           data-export-hidden
           className="mt-3 text-xs text-[var(--color-muted)]"
         >
           {exportMessage}
-          {exportUrl && (
-            <a
-              href={exportUrl}
-              download={`heatmap-${selectedYear}.png`}
-              className="ml-3 underline"
-            >
-              {locale === 'zh' ? '下载图片' : 'Download image'}
-            </a>
-          )}
         </p>
       )}
-      {dayActivities.length > 0 && (
+      {daySelector && (
         <div
           data-export-hidden
-          className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3"
+          className="fixed z-50 max-w-[240px] min-w-[180px] rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-1.5 shadow-lg"
+          style={{
+            left: daySelector.x,
+            top: daySelector.y,
+            transform: 'translate(-50%, calc(-100% - 8px))',
+          }}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
         >
-          <span className="text-xs text-[var(--color-muted)]">
-            {dayActivities[0].start_date_local.slice(0, 10)}
-          </span>
-          {dayActivities.map((activity) => (
-            <button
-              key={activity.run_id}
-              className="rounded-md border border-[var(--color-border)] px-2 text-xs hover:bg-[var(--color-bg)]"
-              onClick={() => onSelectActivity?.(activity)}
-            >
-              {activity.start_date_local.slice(11, 16)} · {activity.name} ·{' '}
-              {(activity.distance / 1000).toFixed(1)}{' '}
-              {locale === 'zh' ? '公里' : 'km'}
-            </button>
-          ))}
-          <button
-            aria-label={
-              locale === 'zh' ? '关闭当日活动' : 'Close daily activities'
-            }
-            className="px-2 text-sm"
-            onClick={() => setDayActivities([])}
+          <div className="flex items-center justify-between gap-2 px-1.5 pb-1 text-[10px] text-[var(--color-muted)]">
+            <span>{daySelector.date}</span>
+            <span>
+              {daySelector.activities.length}{' '}
+              {locale === 'zh' ? '个活动' : 'activities'}
+            </span>
+          </div>
+          <div className="flex max-h-[220px] flex-col gap-0.5 overflow-y-auto">
+            {daySelector.activities.map((activity) => (
+              <button
+                key={activity.run_id}
+                onClick={() => selectFromSelector(activity)}
+                className="flex items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors hover:bg-[var(--color-border)]/40"
+              >
+                <span className="shrink-0">{typeIcon(activity.type)}</span>
+                <span className="min-w-0 flex-1 truncate text-[var(--color-text)]">
+                  {activity.name}
+                </span>
+                <span className="shrink-0 text-[10px] text-[var(--color-muted)] tabular-nums">
+                  {activity.distance > 0
+                    ? `${(activity.distance / 1000).toFixed(1)} ${locale === 'zh' ? '公里' : 'km'}`
+                    : `${Math.round(parseMovingTime(activity.moving_time) / 60)}min`}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {previewUrl && (
+        <div
+          data-export-hidden
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={() => setPreviewUrl(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
           >
-            ×
-          </button>
+            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-3">
+              <span className="text-sm font-medium text-[var(--color-text)]">
+                {locale === 'zh' ? '导出预览' : 'Export preview'}
+              </span>
+              <button
+                onClick={() => setPreviewUrl(null)}
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--color-muted)] transition-colors hover:text-[var(--color-text)]"
+                aria-label={locale === 'zh' ? '关闭' : 'Close'}
+              >
+                ×
+              </button>
+            </div>
+            <div className="overflow-auto bg-[var(--color-bg)] p-4">
+              <img
+                src={previewUrl}
+                alt={previewName}
+                className="mx-auto block max-w-full rounded"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-[var(--color-border)] px-4 py-3">
+              <span className="truncate font-mono text-xs text-[var(--color-muted)]">
+                {previewName}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPreviewUrl(null)}
+                  className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs text-[var(--color-muted)] transition-colors hover:text-[var(--color-text)]"
+                >
+                  {locale === 'zh' ? '取消' : 'Cancel'}
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      if (
+                        !navigator.clipboard ||
+                        typeof ClipboardItem === 'undefined'
+                      ) {
+                        throw new Error('clipboard image not supported');
+                      }
+                      const response = await fetch(previewUrl);
+                      const blob = await response.blob();
+                      await navigator.clipboard.write([
+                        new ClipboardItem({ [blob.type]: blob }),
+                      ]);
+                      setCopyState('done');
+                    } catch {
+                      setCopyState('failed');
+                    } finally {
+                      window.setTimeout(() => setCopyState('idle'), 2000);
+                    }
+                  }}
+                  className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)]"
+                >
+                  {copyState === 'done'
+                    ? locale === 'zh'
+                      ? '已复制'
+                      : 'Copied'
+                    : copyState === 'failed'
+                      ? locale === 'zh'
+                        ? '复制失败'
+                        : 'Copy failed'
+                      : locale === 'zh'
+                        ? '复制'
+                        : 'Copy'}
+                </button>
+                <button
+                  onClick={() => {
+                    const link = document.createElement('a');
+                    link.download = previewName || 'heatmap.png';
+                    link.href = previewUrl;
+                    link.click();
+                    setPreviewUrl(null);
+                  }}
+                  className="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-[var(--color-on-accent)]"
+                >
+                  {locale === 'zh' ? '下载' : 'Download'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
       {/* Legend */}
@@ -724,7 +937,7 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
       {/* Stats row */}
       {selectedYear === 'all'
         ? allStats && (
-            <div className="mt-4 flex items-center justify-end gap-4 border-t border-[var(--color-border)] pt-4 text-sm text-[var(--color-muted)]">
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-4 border-t border-[var(--color-border)] pt-4 text-sm text-[var(--color-muted)]">
               <span className="mr-auto text-xs text-[var(--color-muted)]">
                 {locale === 'zh' ? '全部年份汇总' : 'All-time total'}
               </span>
@@ -783,7 +996,7 @@ export const ContributionHeatmap = memo(function ContributionHeatmap({
             </div>
           )
         : yearData[0] && (
-            <div className="mt-4 flex items-center justify-end gap-4 border-t border-[var(--color-border)] pt-4 text-sm text-[var(--color-muted)]">
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-4 border-t border-[var(--color-border)] pt-4 text-sm text-[var(--color-muted)]">
               <span className="flex items-center gap-1 font-mono">
                 <svg
                   className="h-3.5 w-3.5"

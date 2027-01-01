@@ -31,6 +31,26 @@
   --color-accent: #f97316;
   --color-on-accent: #171717;
 }
+[data-filter='Ride'] {
+  --color-accent: #3b82f6;
+  --color-on-accent: #ffffff;
+}
+[data-filter='Hike'] {
+  --color-accent: #22c55e;
+  --color-on-accent: #171717;
+}
+[data-filter='Walk'] {
+  --color-accent: #84cc16;
+  --color-on-accent: #171717;
+}
+[data-filter='Swim'] {
+  --color-accent: #06b6d4;
+  --color-on-accent: #171717;
+}
+[data-filter='Gym'] {
+  --color-accent: #c026d3;
+  --color-on-accent: #ffffff;
+}
 
 body {
   background-color: var(--color-bg);
@@ -57,6 +77,12 @@ body {
 .dashboard th,
 .dashboard td {
   padding-right: 12px;
+}
+@media (max-width: 639px) {
+  .dashboard .activity-log-card th,
+  .dashboard .activity-log-card td {
+    padding-right: 8px;
+  }
 }
 .dashboard button {
   touch-action: manipulation;

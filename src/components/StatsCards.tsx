@@ -324,9 +324,9 @@ export const StatsCards = memo(function StatsCards({
   });
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-[1fr_1fr_1fr_1.6fr]">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-2 2xl:grid-cols-[1fr_1fr_1fr_1.6fr]">
       {/* Yearly Goal */}
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
+      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-3 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg sm:p-5">
         <p className="mb-2 flex items-center gap-1.5 text-xs tracking-wider text-[var(--color-muted)] uppercase">
           <svg
             className="h-3.5 w-3.5"
@@ -344,7 +344,7 @@ export const StatsCards = memo(function StatsCards({
           {t('yearlyGoal')}
         </p>
         <p
-          className="font-mono text-3xl font-bold whitespace-nowrap"
+          className="font-mono text-xl font-bold whitespace-nowrap sm:text-3xl"
           translate="no"
         >
           {goal.unit === 'time'
@@ -391,7 +391,7 @@ export const StatsCards = memo(function StatsCards({
       </div>
 
       {/* Monthly Goal */}
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
+      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-3 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg sm:p-5">
         <p className="mb-2 flex items-center gap-1.5 text-xs tracking-wider text-[var(--color-muted)] uppercase">
           <svg
             className="h-3.5 w-3.5"
@@ -409,7 +409,7 @@ export const StatsCards = memo(function StatsCards({
           {t('monthlyGoal')}
         </p>
         <p
-          className="font-mono text-3xl font-bold whitespace-nowrap"
+          className="font-mono text-xl font-bold whitespace-nowrap sm:text-3xl"
           translate="no"
         >
           {goal.unit === 'time'
@@ -456,7 +456,7 @@ export const StatsCards = memo(function StatsCards({
       </div>
 
       {/* Weekly Goal */}
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
+      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-3 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg sm:p-5">
         <p className="mb-2 flex items-center gap-1.5 text-xs tracking-wider text-[var(--color-muted)] uppercase">
           <svg
             className="h-3.5 w-3.5"
@@ -474,7 +474,7 @@ export const StatsCards = memo(function StatsCards({
           {locale === 'zh' ? '周目标' : 'WEEKLY GOAL'}
         </p>
         <p
-          className="font-mono text-3xl font-bold whitespace-nowrap"
+          className="font-mono text-xl font-bold whitespace-nowrap sm:text-3xl"
           translate="no"
         >
           {goal.unit === 'time'
@@ -521,7 +521,7 @@ export const StatsCards = memo(function StatsCards({
       </div>
 
       {/* Streak */}
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
+      <div className="col-span-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-3 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg sm:p-5 2xl:col-span-1">
         <p className="mb-2 flex items-center gap-1.5 text-xs tracking-wider text-[var(--color-muted)] uppercase">
           <svg
             className="h-3.5 w-3.5"
@@ -544,7 +544,7 @@ export const StatsCards = memo(function StatsCards({
           {t('streak')}
         </p>
         <div className="flex items-baseline gap-3">
-          <p className="font-mono text-3xl font-bold">
+          <p className="font-mono text-xl font-bold sm:text-3xl">
             {currentStreak}
             <span className="ml-1 text-base font-normal text-[var(--color-muted)]">
               {t('days')}
@@ -572,7 +572,7 @@ export const StatsCards = memo(function StatsCards({
               {t('weeks')}
             </span>
           </div>
-          <div className="flex flex-1 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-0.5 sm:gap-1.5">
             {weekDays.map((wd, i) => {
               const isPast =
                 new Date(visualWeekStart.getTime() + i * 86400000) <= now;
@@ -605,7 +605,7 @@ export const StatsCards = memo(function StatsCards({
                     {weekLabels[i]}
                   </span>
                   <div
-                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-medium transition-opacity ${
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-medium transition-opacity sm:h-6 sm:w-6 sm:text-[10px] ${
                       wd.hasActivity
                         ? 'text-white hover:opacity-70'
                         : wd.isToday

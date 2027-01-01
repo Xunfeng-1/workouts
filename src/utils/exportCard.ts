@@ -1,5 +1,9 @@
 /** Capture the full card, and restore live layout even if rendering fails. */
-export async function exportCard(element: HTMLElement, filename: string) {
+export async function exportCard(
+  element: HTMLElement,
+  filename: string,
+  options?: { download?: boolean }
+) {
   const { toPng } = await import('html-to-image');
   const previous = {
     overflow: element.style.overflow,
@@ -32,10 +36,12 @@ export async function exportCard(element: HTMLElement, filename: string) {
           node instanceof HTMLElement && node.hasAttribute('data-export-hidden')
         ),
     });
-    const link = document.createElement('a');
-    link.download = filename;
-    link.href = dataUrl;
-    link.click();
+    if (options?.download !== false) {
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = dataUrl;
+      link.click();
+    }
     return dataUrl;
   } finally {
     element.classList.remove('exporting');
